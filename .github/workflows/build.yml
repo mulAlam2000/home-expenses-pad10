@@ -1,0 +1,69 @@
+name: Build Home Expenses APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android Platform & Patch Manifest
+        run: |
+          cp pubspec.yaml /tmp/pubspec.yaml
+          cp -r lib /tmp/lib_backup
+          flutter create --platforms=android --org com.homeexpenses --project-name home_expenses .
+          cp /tmp/pubspec.yaml pubspec.yaml
+          rm -rf lib && cp -r /tmp/lib_backup lib
+          python3 - << 'PYEOF'
+          import re, pathlib
+          p = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          txt = p.read_text(encoding="utf-8")
+
+          perms = (
+              '    <uses-permission android:name="android.permission.CAMERA"/>\n'
+              '    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>\n'
+              '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n'
+          )
+          if "android.permission.CAMERA" not in txt:
+              txt = txt.replace("<application", perms + "    <application", 1)
+
+          txt = re.sub(r'android:label="[^"]*"', 'android:label="مشترياتي"', txt, count=1)
+
+          if "android:screenOrientation" not in txt:
+              txt = txt.replace(
+                  'android:name=".MainActivity"',
+                  'android:name=".MainActivity"\n            android:screenOrientation="sensorLandscape"',
+                  1
+              )
+          p.write_text(txt, encoding="utf-8")
+          print("Patched AndroidManifest.xml:\n", txt)
+          PYEOF
+
+      - name: Install Flutter packages
+        run: flutter pub get
+
+      - name: Build Release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: Moshtarayati-HonorPad10-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
