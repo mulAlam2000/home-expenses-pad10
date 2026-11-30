@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import '../models/app_settings.dart';
 import '../models/expense.dart';
 
 class DatabaseHelper {
@@ -20,7 +21,7 @@ class DatabaseHelper {
     final dbPath = p.join(dbDir, 'home_expenses.db');
     return openDatabase(
       dbPath,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE expenses (
@@ -33,6 +34,22 @@ class DatabaseHelper {
             created_at TEXT NOT NULL
           )
         ''');
+        await db.execute('''
+          CREATE TABLE app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+          )
+        ''');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS app_settings (
+              key TEXT PRIMARY KEY,
+              value TEXT NOT NULL
+            )
+          ''');
+        }
       },
     );
   }
@@ -40,6 +57,16 @@ class DatabaseHelper {
   Future<int> insertExpense(Expense expense) async {
     final db = await database;
     return db.insert('expenses', expense.toMap());
+  }
+
+  Future<int> updateExpense(Expense expense) async {
+    final db = await database;
+    return db.update(
+      'expenses',
+      expense.toMap(),
+      where: 'id = ?',
+      whereArgs: [expense.id],
+    );
   }
 
   Future<List<Expense>> getAllExpenses() async {
@@ -55,6 +82,47 @@ class DatabaseHelper {
     }
     await _deleteFileIfExists(expense.productImagePath);
     await _deleteFileIfExists(expense.receiptImagePath);
+  }
+
+  Future<void> clearAllExpenses() async {
+    final all = await getAllExpenses();
+    for (final e in all) {
+      await _deleteFileIfExists(e.productImagePath);
+      await _deleteFileIfExists(e.receiptImagePath);
+    }
+    final db = await database;
+    await db.delete('expenses');
+  }
+
+  Future<void> importExpenses(List<Expense> items) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final item in items) {
+        final map = item.toMap();
+        map.remove('id');
+        await txn.insert('expenses', map);
+      }
+    });
+  }
+
+  Future<AppSettings> loadSettings() async {
+    final db = await database;
+    final rows = await db.query(
+      'app_settings',
+      where: 'key = ?',
+      whereArgs: ['main_settings'],
+    );
+    if (rows.isEmpty) return const AppSettings();
+    return AppSettings.fromJsonString(rows.first['value'] as String);
+  }
+
+  Future<void> saveSettings(AppSettings settings) async {
+    final db = await database;
+    await db.insert(
+      'app_settings',
+      {'key': 'main_settings', 'value': settings.toJsonString()},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   Future<void> _deleteFileIfExists(String? filePath) async {

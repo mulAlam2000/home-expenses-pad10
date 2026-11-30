@@ -2,10 +2,19 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../db/database_helper.dart';
+import '../models/app_settings.dart';
 import '../models/expense.dart';
+import 'settings_sheet.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final AppSettings settings;
+  final ValueChanged<AppSettings> onSettingsChanged;
+
+  const HomeScreen({
+    super.key,
+    required this.settings,
+    required this.onSettingsChanged,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -17,21 +26,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final _searchController = TextEditingController();
   final _picker = ImagePicker();
 
-  final List<String> _categories = const [
-    'خضروات وفواكه',
-    'بقالة',
-    'لحوم وألبان',
-    'منظفات',
-    'صحة وعناية',
-    'أخرى',
-  ];
-
-  final List<String> _currencies = const ['ج.م', 'ج.س', 'ر.س', 'د.إ', '\$'];
-  String _currency = 'ج.م';
-
-  String _selectedCategory = 'بقالة';
+  late String _selectedCategory;
   String _filterCategory = 'الكل';
   String _searchQuery = '';
+  late SortOrder _activeSort;
 
   String? _tempProductImagePath;
   String? _tempReceiptImagePath;
@@ -43,7 +41,20 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedCategory = widget.settings.defaultCategory;
+    _activeSort = widget.settings.sortOrder;
     _loadExpenses();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.settings.categories.contains(_selectedCategory)) {
+      _selectedCategory = widget.settings.categories.first;
+    }
+    if (oldWidget.settings.sortOrder != widget.settings.sortOrder) {
+      _activeSort = widget.settings.sortOrder;
+    }
   }
 
   @override
@@ -70,8 +81,8 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final XFile? picked = await _picker.pickImage(
         source: source,
-        imageQuality: 70, // ضغط الصورة 70% لتوفير مساحة التابلت
-        maxWidth: 1600,
+        imageQuality: widget.settings.imageQuality,
+        maxWidth: widget.settings.maxImageWidth.toDouble(),
       );
       if (picked == null || !mounted) return;
       setState(() {
@@ -81,7 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _tempReceiptImagePath = picked.path;
         }
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       _showSnack('تعذر فتح الكاميرا/المعرض: تأكد من منح الإذن للتطبيق');
     }
@@ -145,35 +156,236 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _confirmDelete(Expense expense) async {
-    final confirm = await showDialog<bool>(
+  Future<void> _deleteExpense(Expense expense) async {
+    if (widget.settings.confirmBeforeDelete) {
+      final theme = themeById(widget.settings.themeId);
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: theme.surface,
+            title: Text('حذف السجل', style: TextStyle(color: theme.textPrimary)),
+            content: Text(
+              'هل تريد حذف "${expense.itemName}" وصوره نهائياً؟',
+              style: TextStyle(color: theme.textSecondary),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('حذف'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (confirm != true) return;
+    }
+
+    await DatabaseHelper.instance.deleteExpense(expense);
+    await _loadExpenses();
+  }
+
+  void _toggleDayNight() {
+    final current = themeById(widget.settings.themeId);
+    final nextId = current.isDark ? AppThemeId.emeraldLight : AppThemeId.midnightDark;
+    widget.onSettingsChanged(widget.settings.copyWith(themeId: nextId));
+  }
+
+  void _openThemeQuickPicker() {
+    final currentTheme = themeById(widget.settings.themeId);
+    showDialog(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('حذف السجل'),
-          content: Text('هل تريد حذف "${expense.itemName}" وصوره نهائياً؟'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء'),
+        child: Dialog(
+          backgroundColor: currentTheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: BorderSide(color: currentTheme.border),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 660),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.palette_rounded, color: currentTheme.primary),
+                      const SizedBox(width: 10),
+                      Text(
+                        'اختر ثيم التطبيق',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: currentTheme.textPrimary,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: Icon(Icons.close, color: currentTheme.textSecondary),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text('☀️ ثيمات نهارية', style: TextStyle(fontWeight: FontWeight.bold, color: currentTheme.textSecondary)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: kAppThemes.where((t) => !t.isDark).map((t) {
+                      return _QuickThemeTile(
+                        item: t,
+                        isSelected: t.id == widget.settings.themeId,
+                        onTap: () {
+                          widget.onSettingsChanged(widget.settings.copyWith(themeId: t.id));
+                          Navigator.pop(ctx);
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('🌙 ثيمات ليلية', style: TextStyle(fontWeight: FontWeight.bold, color: currentTheme.textSecondary)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: kAppThemes.where((t) => t.isDark).map((t) {
+                      return _QuickThemeTile(
+                        item: t,
+                        isSelected: t.id == widget.settings.themeId,
+                        onTap: () {
+                          widget.onSettingsChanged(widget.settings.copyWith(themeId: t.id));
+                          Navigator.pop(ctx);
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
             ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حذف'),
-            ),
-          ],
+          ),
         ),
       ),
     );
-    if (confirm == true) {
-      await DatabaseHelper.instance.deleteExpense(expense);
-      await _loadExpenses();
-    }
+  }
+
+  void _openSettingsModal() {
+    showDialog(
+      context: context,
+      builder: (ctx) => SettingsDialog(
+        settings: widget.settings,
+        expenses: _expenses,
+        onSettingsChanged: widget.onSettingsChanged,
+        onImportExpenses: (items) async {
+          await DatabaseHelper.instance.importExpenses(items);
+          await _loadExpenses();
+        },
+        onClearAllData: () async {
+          await DatabaseHelper.instance.clearAllExpenses();
+          await _loadExpenses();
+        },
+      ),
+    );
+  }
+
+  void _openEditDialog(Expense expense) {
+    final theme = themeById(widget.settings.themeId);
+    final nameCtrl = TextEditingController(text: expense.itemName);
+    final priceCtrl = TextEditingController(text: expense.price.toStringAsFixed(2));
+    String cat = widget.settings.categories.contains(expense.category)
+        ? expense.category
+        : widget.settings.categories.first;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: theme.surface,
+            title: Text('تعديل الغرض', style: TextStyle(color: theme.textPrimary)),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    style: TextStyle(color: theme.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'اسم الغرض',
+                      filled: true,
+                      fillColor: theme.card,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: priceCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    style: TextStyle(color: theme.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'السعر (${widget.settings.currency})',
+                      filled: true,
+                      fillColor: theme.card,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: widget.settings.categories.map((c) {
+                      return ChoiceChip(
+                        label: Text(c, style: const TextStyle(fontSize: 12)),
+                        selected: cat == c,
+                        onSelected: (_) => setLocal(() => cat = c),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: theme.primary),
+                onPressed: () async {
+                  final newName = nameCtrl.text.trim();
+                  final newPrice = double.tryParse(priceCtrl.text.trim().replaceAll(',', '.'));
+                  if (newName.isEmpty || newPrice == null || newPrice <= 0) return;
+                  await DatabaseHelper.instance.updateExpense(
+                    expense.copyWith(itemName: newName, price: newPrice, category: cat),
+                  );
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  await _loadExpenses();
+                },
+                child: const Text('حفظ التعديل'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _openDetailsModal(Expense expense) {
+    final theme = themeById(widget.settings.themeId);
     final previousPrices = _expenses
         .where((e) =>
             e.id != expense.id &&
@@ -186,11 +398,15 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          backgroundColor: theme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(widget.settings.cornerRadius + 4),
+            side: BorderSide(color: theme.border),
+          ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 860, maxHeight: 620),
+            constraints: const BoxConstraints(maxWidth: 880, maxHeight: 640),
             child: Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(22),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -202,67 +418,70 @@ class _HomeScreenState extends State<HomeScreen> {
                           children: [
                             Text(
                               expense.itemName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 22,
                                 fontWeight: FontWeight.bold,
+                                color: theme.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               '${expense.category}  •  ${_formatDate(expense.createdAt)}',
-                              style: TextStyle(color: Colors.grey.shade600),
+                              style: TextStyle(color: theme.textSecondary),
                             ),
                           ],
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0F766E).withAlpha(25),
+                          color: theme.primary.withAlpha(30),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          '${expense.price.toStringAsFixed(2)} $_currency',
-                          style: const TextStyle(
+                          widget.settings.formatPrice(expense.price),
+                          style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFF0F766E),
+                            color: theme.primary,
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       IconButton(
+                        tooltip: 'تعديل',
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _openEditDialog(expense);
+                        },
+                        icon: Icon(Icons.edit_outlined, color: theme.primary),
+                      ),
+                      IconButton(
                         onPressed: () => Navigator.pop(ctx),
-                        icon: const Icon(Icons.close),
+                        icon: Icon(Icons.close, color: theme.textSecondary),
                       ),
                     ],
                   ),
                   if (previousPrices.isNotEmpty) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       decoration: BoxDecoration(
-                        color: Colors.amber.shade50,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.amber.shade300),
+                        color: Colors.amber.withAlpha(30),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.amber.withAlpha(120)),
                       ),
                       child: Text(
-                        'مقارنة الأسعار السابقة لنفس الغرض: ' +
+                        'مقارنة الأسعار السابقة: ' +
                             previousPrices
                                 .take(4)
                                 .map((e) =>
-                                    '${e.price.toStringAsFixed(2)} $_currency (${_shortDate(e.createdAt)})')
+                                    '${widget.settings.formatPrice(e.price)} (${_shortDate(e.createdAt)})')
                                 .join('  |  '),
                         style: TextStyle(
                           fontSize: 13,
-                          color: Colors.amber.shade900,
+                          color: theme.isDark ? Colors.amber.shade200 : Colors.amber.shade900,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -277,6 +496,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             title: 'صورة المنتج',
                             imagePath: expense.productImagePath,
                             emptyIcon: Icons.shopping_bag_outlined,
+                            theme: theme,
                           ),
                         ),
                         const SizedBox(width: 16),
@@ -285,6 +505,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             title: 'صورة الفاتورة',
                             imagePath: expense.receiptImagePath,
                             emptyIcon: Icons.receipt_long_outlined,
+                            theme: theme,
                           ),
                         ),
                       ],
@@ -300,7 +521,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   List<Expense> get _filteredExpenses {
-    return _expenses.where((e) {
+    final list = _expenses.where((e) {
       final matchesCat =
           _filterCategory == 'الكل' || e.category == _filterCategory;
       final q = _searchQuery.trim().toLowerCase();
@@ -309,6 +530,26 @@ class _HomeScreenState extends State<HomeScreen> {
           e.category.toLowerCase().contains(q);
       return matchesCat && matchesSearch;
     }).toList();
+
+    switch (_activeSort) {
+      case SortOrder.newest:
+        list.sort((a, b) => (b.id ?? 0).compareTo(a.id ?? 0));
+      case SortOrder.oldest:
+        list.sort((a, b) => (a.id ?? 0).compareTo(b.id ?? 0));
+      case SortOrder.priceHigh:
+        list.sort((a, b) => b.price.compareTo(a.price));
+      case SortOrder.priceLow:
+        list.sort((a, b) => a.price.compareTo(b.price));
+    }
+    return list;
+  }
+
+  double get _currentMonthTotal {
+    final now = DateTime.now();
+    return _expenses.where((e) {
+      final dt = DateTime.tryParse(e.createdAt);
+      return dt != null && dt.year == now.year && dt.month == now.month;
+    }).fold<double>(0, (s, e) => s + e.price);
   }
 
   void _showSnack(String msg) {
@@ -320,138 +561,203 @@ class _HomeScreenState extends State<HomeScreen> {
   String _formatDate(String iso) {
     final dt = DateTime.tryParse(iso);
     if (dt == null) return iso;
-    final y = dt.year;
-    final m = dt.month.toString().padLeft(2, '0');
-    final d = dt.day.toString().padLeft(2, '0');
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mm = dt.minute.toString().padLeft(2, '0');
-    return '$y/$m/$d  $hh:$mm';
+    return '${dt.year}/${dt.month.toString().padLeft(2, '0')}/${dt.day.toString().padLeft(2, '0')}  ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
   String _shortDate(String iso) {
     final dt = DateTime.tryParse(iso);
-    if (dt == null) return '';
-    return '${dt.day}/${dt.month}';
+    return dt == null ? '' : '${dt.day}/${dt.month}';
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = themeById(widget.settings.themeId);
     final filtered = _filteredExpenses;
     final totalAll = _expenses.fold<double>(0, (s, e) => s + e.price);
     final totalFiltered = filtered.fold<double>(0, (s, e) => s + e.price);
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF0F766E),
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: const Row(
-          children: [
-            Icon(Icons.shopping_cart_checkout, size: 24),
-            SizedBox(width: 10),
-            Text(
-              'مشترياتي — مصروفات المنزل',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 19),
-            ),
-          ],
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _currency,
-                dropdownColor: const Color(0xFF115E59),
-                iconEnabledColor: Colors.white,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
+    final (flexForm, flexList) = switch (widget.settings.splitPreset) {
+      SplitPreset.balanced => (5, 5),
+      SplitPreset.listFocus => (4, 6),
+      SplitPreset.formFocus => (6, 5),
+    };
+
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: TextScaler.linear(widget.settings.fontScale),
+      ),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        color: theme.bg,
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: PreferredSize(
+            preferredSize: const Size.fromHeight(68),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              decoration: BoxDecoration(
+                color: theme.surface,
+                border: Border(bottom: BorderSide(color: theme.border)),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [theme.primary, theme.secondary],
+                        ),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: const Icon(Icons.shopping_bag_rounded, color: Colors.white),
+                    ),
+                    const SizedBox(width: 12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'مشترياتي',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: theme.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          'لوحة مصروفات المنزل الذكية',
+                          style: TextStyle(fontSize: 11, color: theme.textSecondary),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    // زر تبديل الليلي والنهاري السريع
+                    _HeaderActionChip(
+                      icon: theme.isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                      label: theme.isDark ? 'نهاري' : 'ليلي',
+                      theme: theme,
+                      onTap: _toggleDayNight,
+                    ),
+                    const SizedBox(width: 8),
+                    // زر اختيار الثيم من بين 8 ثيمات
+                    _HeaderActionChip(
+                      icon: Icons.palette_outlined,
+                      label: theme.name,
+                      theme: theme,
+                      onTap: _openThemeQuickPicker,
+                    ),
+                    const SizedBox(width: 8),
+                    // زر قائمة الإعدادات الشاملة
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: theme.primary,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _openSettingsModal,
+                      icon: const Icon(Icons.settings_rounded, size: 18),
+                      label: const Text('الإعدادات'),
+                    ),
+                  ],
                 ),
-                items: _currencies
-                    .map((c) => DropdownMenuItem(value: c, child: Text('العملة: $c')))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _currency = v);
-                },
               ),
             ),
           ),
-        ],
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isTabletWide = constraints.maxWidth >= 720;
-          if (!isTabletWide) {
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                children: [
-                  _buildAddFormCard(),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    height: 520,
-                    child: _buildListPane(filtered, totalAll, totalFiltered),
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final isTabletWide = constraints.maxWidth >= 720;
+              if (!isTabletWide) {
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    children: [
+                      _buildAddFormCard(theme),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        height: 540,
+                        child: _buildListPane(theme, filtered, totalAll, totalFiltered),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            );
-          }
+                );
+              }
 
-          return Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // النصف الأيمن (في RTL البداية يمين): نموذج الإضافة ومعاينة الصور
-                Expanded(
-                  flex: 5,
-                  child: SingleChildScrollView(
-                    child: _buildAddFormCard(),
-                  ),
+              return Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: flexForm,
+                      child: SingleChildScrollView(
+                        child: _buildAddFormCard(theme),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      flex: flexList,
+                      child: _buildListPane(theme, filtered, totalAll, totalFiltered),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 16),
-                // النصف الأيسر: الإجمالي + البحث + القائمة
-                Expanded(
-                  flex: 6,
-                  child: _buildListPane(filtered, totalAll, totalFiltered),
-                ),
-              ],
-            ),
-          );
-        },
+              );
+            },
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildAddFormCard() {
+  Widget _buildAddFormCard(AppThemeConfig theme) {
+    final radius = widget.settings.cornerRadius;
+    final showAnyPhoto =
+        widget.settings.showProductPhotoBox || widget.settings.showReceiptPhotoBox;
+
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.grey.shade200),
+        color: theme.surface,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: theme.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'إضافة غرض جديد',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          Row(
+            children: [
+              Icon(Icons.add_circle_outline, color: theme.primary),
+              const SizedBox(width: 8),
+              Text(
+                'إضافة غرض جديد',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: theme.textPrimary,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
                 flex: 3,
                 child: TextField(
                   controller: _nameController,
+                  style: TextStyle(color: theme.textPrimary),
                   decoration: InputDecoration(
-                    labelText: 'اسم الغرض (مثال: زيت طعام)',
+                    labelText: 'اسم الغرض',
                     prefixIcon: const Icon(Icons.inventory_2_outlined),
                     filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
+                    fillColor: theme.card,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: theme.border),
                     ),
                   ),
                 ),
@@ -461,14 +767,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 flex: 2,
                 child: TextField(
                   controller: _priceController,
+                  style: TextStyle(color: theme.textPrimary),
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: InputDecoration(
-                    labelText: 'السعر ($_currency)',
+                    labelText: 'السعر (${widget.settings.currency})',
                     prefixIcon: const Icon(Icons.payments_outlined),
                     filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
+                    fillColor: theme.card,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: theme.border),
                     ),
                   ),
                 ),
@@ -476,61 +784,78 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          const Text(
+          Text(
             'التصنيف:',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+              color: theme.textSecondary,
+            ),
           ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 6,
-            children: _categories.map((cat) {
+            children: widget.settings.categories.map((cat) {
               final selected = _selectedCategory == cat;
               return ChoiceChip(
                 label: Text(cat),
                 selected: selected,
-                selectedColor: const Color(0xFF0F766E).withAlpha(35),
+                selectedColor: theme.primary.withAlpha(45),
                 onSelected: (_) => setState(() => _selectedCategory = cat),
               );
             }).toList(),
           ),
-          const SizedBox(height: 16),
-          const Text(
-            'التقاط ومعاينة الصور (تُضغط تلقائياً بنسبة 70%):',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _PhotoPreviewBox(
-                  title: 'صورة المنتج',
-                  imagePath: _tempProductImagePath,
-                  icon: Icons.shopping_bag_outlined,
-                  onCamera: () => _pickImage(isProduct: true, source: ImageSource.camera),
-                  onGallery: () => _pickImage(isProduct: true, source: ImageSource.gallery),
-                  onClear: () => setState(() => _tempProductImagePath = null),
-                ),
+          if (showAnyPhoto) ...[
+            const SizedBox(height: 16),
+            Text(
+              'التقاط ومعاينة الصور (ضغط تلقائي ${widget.settings.imageQuality}%):',
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+                color: theme.textSecondary,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _PhotoPreviewBox(
-                  title: 'صورة الفاتورة',
-                  imagePath: _tempReceiptImagePath,
-                  icon: Icons.receipt_long_outlined,
-                  onCamera: () => _pickImage(isProduct: false, source: ImageSource.camera),
-                  onGallery: () => _pickImage(isProduct: false, source: ImageSource.gallery),
-                  onClear: () => setState(() => _tempReceiptImagePath = null),
-                ),
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (widget.settings.showProductPhotoBox)
+                  Expanded(
+                    child: _PhotoPreviewBox(
+                      title: 'صورة المنتج',
+                      imagePath: _tempProductImagePath,
+                      icon: Icons.shopping_bag_outlined,
+                      theme: theme,
+                      onCamera: () => _pickImage(isProduct: true, source: ImageSource.camera),
+                      onGallery: () => _pickImage(isProduct: true, source: ImageSource.gallery),
+                      onClear: () => setState(() => _tempProductImagePath = null),
+                    ),
+                  ),
+                if (widget.settings.showProductPhotoBox &&
+                    widget.settings.showReceiptPhotoBox)
+                  const SizedBox(width: 12),
+                if (widget.settings.showReceiptPhotoBox)
+                  Expanded(
+                    child: _PhotoPreviewBox(
+                      title: 'صورة الفاتورة',
+                      imagePath: _tempReceiptImagePath,
+                      icon: Icons.receipt_long_outlined,
+                      theme: theme,
+                      onCamera: () => _pickImage(isProduct: false, source: ImageSource.camera),
+                      onGallery: () => _pickImage(isProduct: false, source: ImageSource.gallery),
+                      onClear: () => setState(() => _tempReceiptImagePath = null),
+                    ),
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 18),
           SizedBox(
-            height: 52,
+            height: 54,
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF0F766E),
+                backgroundColor: theme.primary,
+                foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -540,12 +865,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                     )
-                  : const Icon(Icons.save_outlined),
+                  : const Icon(Icons.check_circle_outline),
               label: Text(
                 _isSaving ? 'جاري الحفظ...' : 'حفظ المشتريات',
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -558,84 +880,162 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildListPane(
+    AppThemeConfig theme,
     List<Expense> filtered,
     double totalAll,
     double totalFiltered,
   ) {
+    final radius = widget.settings.cornerRadius;
+    final budget = widget.settings.monthlyBudget;
+    final monthTotal = _currentMonthTotal;
+    final budgetRatio = budget > 0 ? (monthTotal / budget).clamp(0.0, 1.0) : 0.0;
+    final overBudget = budget > 0 && monthTotal > budget;
+
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.grey.shade200),
+        color: theme.surface,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: theme.border),
       ),
       child: Column(
         children: [
-          // شريط الإجماليات العلوي
+          // شريط الإجماليات العصري
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFF0F766E).withAlpha(18),
-              borderRadius: BorderRadius.circular(14),
+              color: theme.primary.withAlpha(22),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: theme.primary.withAlpha(55)),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
+            child: Column(
               children: [
-                _SummaryStat(
-                  label: 'إجمالي المصروفات',
-                  value: '${totalAll.toStringAsFixed(2)} $_currency',
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _SummaryStat(
+                      label: 'إجمالي المصروفات',
+                      value: widget.settings.formatPrice(totalAll),
+                      theme: theme,
+                    ),
+                    Container(width: 1, height: 30, color: theme.border),
+                    _SummaryStat(
+                      label: 'المعروض حالياً',
+                      value: widget.settings.formatPrice(totalFiltered),
+                      theme: theme,
+                    ),
+                    Container(width: 1, height: 30, color: theme.border),
+                    _SummaryStat(
+                      label: 'مصروفات الشهر',
+                      value: widget.settings.formatPrice(monthTotal),
+                      theme: theme,
+                    ),
+                  ],
                 ),
-                Container(width: 1, height: 32, color: Colors.grey.shade300),
-                _SummaryStat(
-                  label: 'المجموع المعروض',
-                  value: '${totalFiltered.toStringAsFixed(2)} $_currency',
-                ),
-                Container(width: 1, height: 32, color: Colors.grey.shade300),
-                _SummaryStat(
-                  label: 'عدد المشتريات',
-                  value: '${filtered.length}',
-                ),
+                if (budget > 0) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Text(
+                        overBudget
+                            ? 'تجاوزت الميزانية (${widget.settings.formatPrice(budget)})!'
+                            : 'الميزانية الشهرية (${(budgetRatio * 100).round()}%)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: overBudget ? Colors.redAccent : theme.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: budgetRatio,
+                            minHeight: 8,
+                            backgroundColor: theme.card,
+                            color: overBudget
+                                ? Colors.redAccent
+                                : (budgetRatio > 0.8 ? Colors.amber : theme.primary),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(height: 12),
-          // شريط البحث ومقارنة الأسعار
-          TextField(
-            controller: _searchController,
-            onChanged: (v) => setState(() => _searchQuery = v),
-            decoration: InputDecoration(
-              hintText: 'ابحث باسم الغرض لمقارنة أسعاره السابقة...',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _searchQuery.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() => _searchQuery = '');
-                      },
-                    )
-                  : null,
-              filled: true,
-              fillColor: const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+
+          // شريط البحث + الترتيب
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchController,
+                  style: TextStyle(color: theme.textPrimary),
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                  decoration: InputDecoration(
+                    hintText: 'ابحث باسم الغرض لمقارنة الأسعار...',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: theme.card,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: theme.border),
+                    ),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              PopupMenuButton<SortOrder>(
+                tooltip: 'ترتيب',
+                color: theme.surface,
+                onSelected: (v) => setState(() => _activeSort = v),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: SortOrder.newest, child: Text('الأحدث أولاً')),
+                  PopupMenuItem(value: SortOrder.oldest, child: Text('الأقدم أولاً')),
+                  PopupMenuItem(value: SortOrder.priceHigh, child: Text('الأعلى سعراً')),
+                  PopupMenuItem(value: SortOrder.priceLow, child: Text('الأقل سعراً')),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: theme.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: theme.border),
+                  ),
+                  child: Icon(Icons.sort_rounded, color: theme.textPrimary),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
-          // فلاتر التصنيف السريعة
+
+          // فلاتر التصنيف
           SizedBox(
             height: 36,
             child: ListView(
               scrollDirection: Axis.horizontal,
-              children: ['الكل', ..._categories].map((cat) {
+              children: ['الكل', ...widget.settings.categories].map((cat) {
                 final active = _filterCategory == cat;
                 return Padding(
                   padding: const EdgeInsets.only(left: 6),
                   child: ChoiceChip(
                     label: Text(cat, style: const TextStyle(fontSize: 12)),
                     selected: active,
+                    selectedColor: theme.primary.withAlpha(45),
                     onSelected: (_) => setState(() => _filterCategory = cat),
                   ),
                 );
@@ -643,10 +1043,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 10),
+
           // قائمة المشتريات
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? Center(child: CircularProgressIndicator(color: theme.primary))
                 : filtered.isEmpty
                     ? Center(
                         child: Text(
@@ -654,7 +1055,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ? 'لا توجد مشتريات مسجلة بعد.\nأضف أول غرض من النموذج الجانبي!'
                               : 'لا توجد نتائج مطابقة للبحث.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey.shade500),
+                          style: TextStyle(color: theme.textSecondary),
                         ),
                       )
                     : ListView.separated(
@@ -668,13 +1069,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFF8FAFC),
+                                color: theme.card,
                                 borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: Colors.grey.shade200),
+                                border: Border.all(color: theme.border),
                               ),
                               child: Row(
                                 children: [
-                                  _ThumbAvatar(path: item.productImagePath),
+                                  _ThumbAvatar(path: item.productImagePath, theme: theme),
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(
@@ -682,9 +1083,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                       children: [
                                         Text(
                                           item.itemName,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontWeight: FontWeight.bold,
                                             fontSize: 15,
+                                            color: theme.textPrimary,
                                           ),
                                         ),
                                         const SizedBox(height: 4),
@@ -692,23 +1094,33 @@ class _HomeScreenState extends State<HomeScreen> {
                                           spacing: 8,
                                           crossAxisAlignment: WrapCrossAlignment.center,
                                           children: [
-                                            Text(
-                                              item.category,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: Colors.teal.shade700,
-                                                fontWeight: FontWeight.w600,
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: theme.primary.withAlpha(28),
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                item.category,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: theme.primary,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
                                               ),
                                             ),
                                             Text(
                                               _formatDate(item.createdAt),
                                               style: TextStyle(
-                                                fontSize: 12,
-                                                color: Colors.grey.shade600,
+                                                fontSize: 11,
+                                                color: theme.textSecondary,
                                               ),
                                             ),
                                             if (item.productImagePath != null)
-                                              const Icon(Icons.photo_outlined, size: 15, color: Colors.teal),
+                                              Icon(Icons.photo_outlined, size: 15, color: theme.secondary),
                                             if (item.receiptImagePath != null)
                                               const Icon(Icons.receipt_long, size: 15, color: Colors.orange),
                                           ],
@@ -717,20 +1129,23 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                   ),
                                   Text(
-                                    '${item.price.toStringAsFixed(2)} $_currency',
-                                    style: const TextStyle(
+                                    widget.settings.formatPrice(item.price),
+                                    style: TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 16,
-                                      color: Color(0xFF0F766E),
+                                      color: theme.primary,
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 4),
                                   IconButton(
-                                    icon: Icon(
-                                      Icons.delete_outline,
-                                      color: Colors.red.shade400,
-                                    ),
-                                    onPressed: () => _confirmDelete(item),
+                                    tooltip: 'تعديل',
+                                    icon: Icon(Icons.edit_outlined, size: 19, color: theme.textSecondary),
+                                    onPressed: () => _openEditDialog(item),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'حذف',
+                                    icon: Icon(Icons.delete_outline, size: 20, color: Colors.red.shade400),
+                                    onPressed: () => _deleteExpense(item),
                                   ),
                                 ],
                               ),
@@ -745,10 +1160,112 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+class _HeaderActionChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final AppThemeConfig theme;
+  final VoidCallback onTap;
+
+  const _HeaderActionChip({
+    required this.icon,
+    required this.label,
+    required this.theme,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: theme.card,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: theme.border),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: theme.primary),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: theme.textPrimary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickThemeTile extends StatelessWidget {
+  final AppThemeConfig item;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _QuickThemeTile({
+    required this.item,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        width: 140,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: item.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isSelected ? item.primary : item.border,
+            width: isSelected ? 2.2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: [item.primary, item.secondary]),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                item.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: item.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _PhotoPreviewBox extends StatelessWidget {
   final String title;
   final String? imagePath;
   final IconData icon;
+  final AppThemeConfig theme;
   final VoidCallback onCamera;
   final VoidCallback onGallery;
   final VoidCallback onClear;
@@ -757,6 +1274,7 @@ class _PhotoPreviewBox extends StatelessWidget {
     required this.title,
     required this.imagePath,
     required this.icon,
+    required this.theme,
     required this.onCamera,
     required this.onGallery,
     required this.onClear,
@@ -769,11 +1287,11 @@ class _PhotoPreviewBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: theme.card,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: hasImage ? const Color(0xFF0F766E) : Colors.grey.shade300,
-          width: hasImage ? 1.5 : 1,
+          color: hasImage ? theme.primary : theme.border,
+          width: hasImage ? 1.6 : 1,
         ),
       ),
       child: Column(
@@ -781,20 +1299,27 @@ class _PhotoPreviewBox extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Text(
+                title,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: theme.textPrimary,
+                ),
+              ),
               if (hasImage)
                 InkWell(
                   onTap: onClear,
-                  child: const Icon(Icons.close, size: 18, color: Colors.red),
+                  child: const Icon(Icons.close, size: 18, color: Colors.redAccent),
                 ),
             ],
           ),
           const SizedBox(height: 8),
           Container(
-            height: 115,
+            height: 110,
             width: double.infinity,
             decoration: BoxDecoration(
-              color: Colors.grey.shade200,
+              color: theme.bg,
               borderRadius: BorderRadius.circular(10),
             ),
             clipBehavior: Clip.antiAlias,
@@ -803,11 +1328,11 @@ class _PhotoPreviewBox extends StatelessWidget {
                 : Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(icon, size: 34, color: Colors.grey.shade500),
+                      Icon(icon, size: 32, color: theme.textSecondary),
                       const SizedBox(height: 4),
                       Text(
                         'لا توجد صورة',
-                        style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                        style: TextStyle(fontSize: 11, color: theme.textSecondary),
                       ),
                     ],
                   ),
@@ -819,6 +1344,8 @@ class _PhotoPreviewBox extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: onCamera,
                   style: OutlinedButton.styleFrom(
+                    foregroundColor: theme.primary,
+                    side: BorderSide(color: theme.border),
                     padding: const EdgeInsets.symmetric(vertical: 8),
                   ),
                   icon: const Icon(Icons.camera_alt_outlined, size: 16),
@@ -830,6 +1357,8 @@ class _PhotoPreviewBox extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: onGallery,
                   style: OutlinedButton.styleFrom(
+                    foregroundColor: theme.textPrimary,
+                    side: BorderSide(color: theme.border),
                     padding: const EdgeInsets.symmetric(vertical: 8),
                   ),
                   icon: const Icon(Icons.photo_library_outlined, size: 16),
@@ -848,11 +1377,13 @@ class _LargeImageViewerBox extends StatelessWidget {
   final String title;
   final String? imagePath;
   final IconData emptyIcon;
+  final AppThemeConfig theme;
 
   const _LargeImageViewerBox({
     required this.title,
     required this.imagePath,
     required this.emptyIcon,
+    required this.theme,
   });
 
   @override
@@ -861,13 +1392,16 @@ class _LargeImageViewerBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: theme.card,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey.shade300),
+        border: Border.all(color: theme.border),
       ),
       child: Column(
         children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(
+            title,
+            style: TextStyle(fontWeight: FontWeight.bold, color: theme.textPrimary),
+          ),
           const SizedBox(height: 8),
           Expanded(
             child: exists
@@ -887,11 +1421,11 @@ class _LargeImageViewerBox extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(emptyIcon, size: 48, color: Colors.grey.shade400),
+                        Icon(emptyIcon, size: 48, color: theme.textSecondary),
                         const SizedBox(height: 6),
                         Text(
                           'لم يتم إرفاق صورة',
-                          style: TextStyle(color: Colors.grey.shade500),
+                          style: TextStyle(color: theme.textSecondary),
                         ),
                       ],
                     ),
@@ -905,7 +1439,8 @@ class _LargeImageViewerBox extends StatelessWidget {
 
 class _ThumbAvatar extends StatelessWidget {
   final String? path;
-  const _ThumbAvatar({required this.path});
+  final AppThemeConfig theme;
+  const _ThumbAvatar({required this.path, required this.theme});
 
   @override
   Widget build(BuildContext context) {
@@ -914,13 +1449,13 @@ class _ThumbAvatar extends StatelessWidget {
       width: 50,
       height: 50,
       decoration: BoxDecoration(
-        color: const Color(0xFF0F766E).withAlpha(22),
+        color: theme.primary.withAlpha(28),
         borderRadius: BorderRadius.circular(12),
       ),
       clipBehavior: Clip.antiAlias,
       child: exists
           ? Image.file(File(path!), fit: BoxFit.cover)
-          : const Icon(Icons.shopping_bag_outlined, color: Color(0xFF0F766E)),
+          : Icon(Icons.shopping_bag_outlined, color: theme.primary),
     );
   }
 }
@@ -928,7 +1463,12 @@ class _ThumbAvatar extends StatelessWidget {
 class _SummaryStat extends StatelessWidget {
   final String label;
   final String value;
-  const _SummaryStat({required this.label, required this.value});
+  final AppThemeConfig theme;
+  const _SummaryStat({
+    required this.label,
+    required this.value,
+    required this.theme,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -936,15 +1476,15 @@ class _SummaryStat extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          style: TextStyle(fontSize: 11, color: theme.textSecondary),
         ),
         const SizedBox(height: 2),
         Text(
           value,
-          style: const TextStyle(
-            fontSize: 17,
+          style: TextStyle(
+            fontSize: 16,
             fontWeight: FontWeight.w800,
-            color: Color(0xFF0F766E),
+            color: theme.primary,
           ),
         ),
       ],

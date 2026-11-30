@@ -17,6 +17,30 @@ class Expense {
     required this.createdAt,
   });
 
+  Expense copyWith({
+    int? id,
+    String? itemName,
+    double? price,
+    String? category,
+    String? productImagePath,
+    String? receiptImagePath,
+    String? createdAt,
+    bool clearProductImage = false,
+    bool clearReceiptImage = false,
+  }) {
+    return Expense(
+      id: id ?? this.id,
+      itemName: itemName ?? this.itemName,
+      price: price ?? this.price,
+      category: category ?? this.category,
+      productImagePath:
+          clearProductImage ? null : (productImagePath ?? this.productImagePath),
+      receiptImagePath:
+          clearReceiptImage ? null : (receiptImagePath ?? this.receiptImagePath),
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,

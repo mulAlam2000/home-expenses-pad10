@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'db/database_helper.dart';
+import 'models/app_settings.dart';
 import 'screens/home_screen.dart';
 
 void main() {
@@ -6,25 +8,66 @@ void main() {
   runApp(const HomeExpensesApp());
 }
 
-class HomeExpensesApp extends StatelessWidget {
+class HomeExpensesApp extends StatefulWidget {
   const HomeExpensesApp({super.key});
 
   @override
+  State<HomeExpensesApp> createState() => _HomeExpensesAppState();
+}
+
+class _HomeExpensesAppState extends State<HomeExpensesApp> {
+  AppSettings _settings = const AppSettings();
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initSettings();
+  }
+
+  Future<void> _initSettings() async {
+    final s = await DatabaseHelper.instance.loadSettings();
+    if (!mounted) return;
+    setState(() {
+      _settings = s;
+      _loaded = true;
+    });
+  }
+
+  Future<void> _updateSettings(AppSettings next) async {
+    setState(() => _settings = next);
+    await DatabaseHelper.instance.saveSettings(next);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final themeCfg = themeById(_settings.themeId);
+
     return MaterialApp(
       title: 'مشترياتي',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0F766E),
-          brightness: Brightness.light,
+          seedColor: themeCfg.primary,
+          brightness: themeCfg.isDark ? Brightness.dark : Brightness.light,
+          surface: themeCfg.surface,
         ),
-        scaffoldBackgroundColor: const Color(0xFFF3F6F8),
+        scaffoldBackgroundColor: themeCfg.bg,
       ),
-      home: const Directionality(
+      home: Directionality(
         textDirection: TextDirection.rtl,
-        child: HomeScreen(),
+        child: _loaded
+            ? HomeScreen(
+                settings: _settings,
+                onSettingsChanged: _updateSettings,
+              )
+            : Scaffold(
+                backgroundColor: themeCfg.bg,
+                body: Center(
+                  child: CircularProgressIndicator(color: themeCfg.primary),
+                ),
+              ),
       ),
     );
   }
