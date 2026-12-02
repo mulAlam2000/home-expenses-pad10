@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'db/database_helper.dart';
 import 'models/app_settings.dart';
 import 'screens/home_screen.dart';
@@ -6,6 +7,23 @@ import 'screens/home_screen.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const HomeExpensesApp());
+}
+
+Future<void> applyOrientationPreference(ScreenOrientationMode mode) async {
+  switch (mode) {
+    case ScreenOrientationMode.auto:
+      await SystemChrome.setPreferredOrientations([]);
+    case ScreenOrientationMode.landscape:
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    case ScreenOrientationMode.portrait:
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]);
+  }
 }
 
 class HomeExpensesApp extends StatefulWidget {
@@ -27,6 +45,7 @@ class _HomeExpensesAppState extends State<HomeExpensesApp> {
 
   Future<void> _initSettings() async {
     final s = await DatabaseHelper.instance.loadSettings();
+    await applyOrientationPreference(s.orientationMode);
     if (!mounted) return;
     setState(() {
       _settings = s;
@@ -35,6 +54,9 @@ class _HomeExpensesAppState extends State<HomeExpensesApp> {
   }
 
   Future<void> _updateSettings(AppSettings next) async {
+    if (next.orientationMode != _settings.orientationMode) {
+      await applyOrientationPreference(next.orientationMode);
+    }
     setState(() => _settings = next);
     await DatabaseHelper.instance.saveSettings(next);
   }

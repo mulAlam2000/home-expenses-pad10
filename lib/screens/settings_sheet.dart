@@ -70,6 +70,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
         backgroundColor: theme.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
@@ -81,7 +82,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             children: [
               // Header
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                 decoration: BoxDecoration(
                   border: Border(bottom: BorderSide(color: theme.border)),
                 ),
@@ -95,7 +96,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       ),
                       child: Icon(Icons.settings_rounded, color: theme.primary),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -103,14 +104,14 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           Text(
                             'إعدادات التطبيق الشاملة',
                             style: TextStyle(
-                              fontSize: 18,
+                              fontSize: 17,
                               fontWeight: FontWeight.bold,
                               color: theme.textPrimary,
                             ),
                           ),
                           Text(
-                            'كل التغييرات تُحفظ وتُطبق فوراً على التابلت',
-                            style: TextStyle(fontSize: 12, color: theme.textSecondary),
+                            'تُحفظ وتُطبق فوراً على جهازك',
+                            style: TextStyle(fontSize: 11, color: theme.textSecondary),
                           ),
                         ],
                       ),
@@ -123,81 +124,116 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 ),
               ),
 
-              // Two-Pane Tablet Settings Body
+              // Responsive Body (Sidebar on Wide, Top Tabs on Narrow)
               Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Sidebar Tabs
-                    Container(
-                      width: 220,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: theme.card,
-                        border: Border(left: BorderSide(color: theme.border)),
-                      ),
-                      child: Column(
-                        children: List.generate(tabs.length, (i) {
-                          final active = _tabIndex == i;
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: InkWell(
-                              onTap: () => setState(() => _tabIndex = i),
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 12,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: active
-                                      ? theme.primary.withAlpha(30)
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: active ? theme.primary : Colors.transparent,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      tabs[i].$1,
-                                      size: 20,
-                                      color: active ? theme.primary : theme.textSecondary,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        tabs[i].$2,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: active ? FontWeight.bold : FontWeight.w500,
-                                          color: active ? theme.primary : theme.textPrimary,
-                                        ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 620;
+                    if (!wide) {
+                      return Column(
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: theme.card,
+                              border: Border(bottom: BorderSide(color: theme.border)),
+                            ),
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: List.generate(tabs.length, (i) {
+                                  final active = _tabIndex == i;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(left: 8),
+                                    child: ChoiceChip(
+                                      avatar: Icon(
+                                        tabs[i].$1,
+                                        size: 16,
+                                        color: active ? theme.primary : theme.textSecondary,
                                       ),
+                                      label: Text(tabs[i].$2, style: const TextStyle(fontSize: 12)),
+                                      selected: active,
+                                      selectedColor: theme.primary.withAlpha(35),
+                                      onSelected: (_) => setState(() => _tabIndex = i),
                                     ),
-                                  ],
-                                ),
+                                  );
+                                }),
                               ),
                             ),
-                          );
-                        }),
-                      ),
-                    ),
+                          ),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.all(16),
+                              child: _buildCurrentTab(theme),
+                            ),
+                          ),
+                        ],
+                      );
+                    }
 
-                    // Tab Content
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(22),
-                        child: switch (_tabIndex) {
-                          0 => _buildAppearanceTab(theme),
-                          1 => _buildCurrencyBudgetTab(theme),
-                          2 => _buildCategoriesCameraTab(theme),
-                          _ => _buildLayoutDataTab(theme),
-                        },
-                      ),
-                    ),
-                  ],
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          width: 215,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: theme.card,
+                            border: Border(left: BorderSide(color: theme.border)),
+                          ),
+                          child: Column(
+                            children: List.generate(tabs.length, (i) {
+                              final active = _tabIndex == i;
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: InkWell(
+                                  onTap: () => setState(() => _tabIndex = i),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                    decoration: BoxDecoration(
+                                      color: active ? theme.primary.withAlpha(30) : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: active ? theme.primary : Colors.transparent,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          tabs[i].$1,
+                                          size: 20,
+                                          color: active ? theme.primary : theme.textSecondary,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            tabs[i].$2,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: active ? FontWeight.bold : FontWeight.w500,
+                                              color: active ? theme.primary : theme.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+                        ),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(22),
+                            child: _buildCurrentTab(theme),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
@@ -205,6 +241,15 @@ class _SettingsDialogState extends State<SettingsDialog> {
         ),
       ),
     );
+  }
+
+  Widget _buildCurrentTab(AppThemeConfig theme) {
+    return switch (_tabIndex) {
+      0 => _buildAppearanceTab(theme),
+      1 => _buildCurrencyBudgetTab(theme),
+      2 => _buildCategoriesCameraTab(theme),
+      _ => _buildLayoutDataTab(theme),
+    };
   }
 
   Widget _buildAppearanceTab(AppThemeConfig theme) {
@@ -232,48 +277,33 @@ class _SettingsDialogState extends State<SettingsDialog> {
         const SizedBox(height: 24),
         _sectionTitle('📐 تخصيص الشكل والخط', theme),
         const SizedBox(height: 12),
-        Row(
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Expanded(
-              child: Text('حجم النصوص:', style: TextStyle(color: theme.textPrimary)),
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                ('صغير', 0.92),
-                ('متوسط', 1.0),
-                ('كبير', 1.12),
-              ].map((item) {
-                final selected = (_draft.fontScale - item.$2).abs() < 0.03;
-                return ChoiceChip(
-                  label: Text(item.$1),
-                  selected: selected,
-                  onSelected: (_) => _update(_draft.copyWith(fontScale: item.$2)),
-                );
-              }).toList(),
-            ),
+            Text('حجم النصوص:', style: TextStyle(color: theme.textPrimary)),
+            ...[('صغير', 0.92), ('متوسط', 1.0), ('كبير', 1.12)].map((item) {
+              final selected = (_draft.fontScale - item.$2).abs() < 0.03;
+              return ChoiceChip(
+                label: Text(item.$1),
+                selected: selected,
+                onSelected: (_) => _update(_draft.copyWith(fontScale: item.$2)),
+              );
+            }),
           ],
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'نعومة حواف البطاقات (${_draft.cornerRadius.round()})',
-                style: TextStyle(color: theme.textPrimary),
-              ),
-            ),
-            SizedBox(
-              width: 240,
-              child: Slider(
-                value: _draft.cornerRadius,
-                min: 8,
-                max: 28,
-                divisions: 5,
-                onChanged: (v) => _update(_draft.copyWith(cornerRadius: v)),
-              ),
-            ),
-          ],
+        Text(
+          'نعومة حواف البطاقات (${_draft.cornerRadius.round()})',
+          style: TextStyle(color: theme.textPrimary),
+        ),
+        Slider(
+          value: _draft.cornerRadius,
+          min: 8,
+          max: 28,
+          divisions: 5,
+          onChanged: (v) => _update(_draft.copyWith(cornerRadius: v)),
         ),
       ],
     );
@@ -285,7 +315,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
       onTap: () => _update(_draft.copyWith(themeId: item.id)),
       borderRadius: BorderRadius.circular(14),
       child: Container(
-        width: 145,
+        width: 140,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: item.surface,
@@ -336,8 +366,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
   }
 
   Widget _dot(Color c) => Container(
-        width: 14,
-        height: 14,
+        width: 13,
+        height: 13,
         decoration: BoxDecoration(
           color: c,
           shape: BoxShape.circle,
@@ -365,40 +395,32 @@ class _SettingsDialogState extends State<SettingsDialog> {
             );
           }).toList(),
         ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            SizedBox(
-              width: 220,
-              child: TextField(
-                controller: _customCurrencyCtrl,
-                style: TextStyle(color: theme.textPrimary),
-                decoration: InputDecoration(
-                  labelText: 'أو اكتب رمز عملة مخصص',
-                  filled: true,
-                  fillColor: theme.card,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                onChanged: (v) {
-                  if (v.trim().isNotEmpty) {
-                    _update(_draft.copyWith(currency: v.trim()));
-                  }
-                },
-              ),
-            ),
-            const SizedBox(width: 18),
-            Expanded(
-              child: SwitchListTile(
-                title: Text('إظهار الكسور العشرية (.00)', style: TextStyle(color: theme.textPrimary, fontSize: 14)),
-                value: _draft.showDecimals,
-                onChanged: (v) => _update(_draft.copyWith(showDecimals: v)),
-              ),
-            ),
-          ],
+        const SizedBox(height: 14),
+        TextField(
+          controller: _customCurrencyCtrl,
+          style: TextStyle(color: theme.textPrimary),
+          decoration: InputDecoration(
+            labelText: 'أو اكتب رمز عملة مخصص',
+            filled: true,
+            fillColor: theme.card,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onChanged: (v) {
+            if (v.trim().isNotEmpty) {
+              _update(_draft.copyWith(currency: v.trim()));
+            }
+          },
         ),
-        const SizedBox(height: 22),
-        _sectionTitle('📊 الميزانية الشهرية (اختياري)', theme),
         const SizedBox(height: 8),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('إظهار الكسور العشرية (.00)', style: TextStyle(color: theme.textPrimary, fontSize: 14)),
+          value: _draft.showDecimals,
+          onChanged: (v) => _update(_draft.copyWith(showDecimals: v)),
+        ),
+        const SizedBox(height: 18),
+        _sectionTitle('📊 الميزانية الشهرية (اختياري)', theme),
+        const SizedBox(height: 6),
         Text(
           'حدد سقف مصروفات الشهر ليظهر لك شريط متابعة وتنبيه عند الاقتراب من الحد.',
           style: TextStyle(fontSize: 12, color: theme.textSecondary),
@@ -406,8 +428,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
         const SizedBox(height: 10),
         Row(
           children: [
-            SizedBox(
-              width: 260,
+            Expanded(
               child: TextField(
                 controller: _budgetCtrl,
                 keyboardType: TextInputType.number,
@@ -425,15 +446,16 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 },
               ),
             ),
-            const SizedBox(width: 12),
-            if (_draft.monthlyBudget > 0)
+            if (_draft.monthlyBudget > 0) ...[
+              const SizedBox(width: 8),
               TextButton(
                 onPressed: () {
                   _budgetCtrl.clear();
                   _update(_draft.copyWith(monthlyBudget: 0));
                 },
-                child: const Text('إلغاء الميزانية'),
+                child: const Text('إلغاء'),
               ),
+            ],
           ],
         ),
       ],
@@ -446,54 +468,42 @@ class _SettingsDialogState extends State<SettingsDialog> {
       children: [
         _sectionTitle('📷 إعدادات الكاميرا وضغط الصور', theme),
         const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'جودة ضغط الصور: ${_draft.imageQuality}%',
-                style: TextStyle(color: theme.textPrimary, fontWeight: FontWeight.w600),
-              ),
-            ),
-            SizedBox(
-              width: 260,
-              child: Slider(
-                value: _draft.imageQuality.toDouble(),
-                min: 30,
-                max: 100,
-                divisions: 14,
-                label: '${_draft.imageQuality}%',
-                onChanged: (v) => _update(_draft.copyWith(imageQuality: v.round())),
-              ),
-            ),
-          ],
+        Text(
+          'جودة ضغط الصور: ${_draft.imageQuality}%',
+          style: TextStyle(color: theme.textPrimary, fontWeight: FontWeight.w600),
         ),
-        Row(
+        Slider(
+          value: _draft.imageQuality.toDouble(),
+          min: 30,
+          max: 100,
+          divisions: 14,
+          label: '${_draft.imageQuality}%',
+          onChanged: (v) => _update(_draft.copyWith(imageQuality: v.round())),
+        ),
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Expanded(
-              child: Text('الدقة القصوى للصور:', style: TextStyle(color: theme.textPrimary)),
-            ),
-            Wrap(
-              spacing: 8,
-              children: [1024, 1600, 2400].map((px) {
-                return ChoiceChip(
-                  label: Text('${px}px'),
-                  selected: _draft.maxImageWidth == px,
-                  onSelected: (_) => _update(_draft.copyWith(maxImageWidth: px)),
-                );
-              }).toList(),
-            ),
+            Text('الدقة القصوى:', style: TextStyle(color: theme.textPrimary)),
+            ...[1024, 1600, 2400].map((px) {
+              return ChoiceChip(
+                label: Text('${px}px'),
+                selected: _draft.maxImageWidth == px,
+                onSelected: (_) => _update(_draft.copyWith(maxImageWidth: px)),
+              );
+            }),
           ],
         ),
         const SizedBox(height: 8),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text('إظهار مربع صورة المنتج في نموذج الإضافة', style: TextStyle(color: theme.textPrimary, fontSize: 14)),
+          title: Text('إظهار مربع صورة المنتج', style: TextStyle(color: theme.textPrimary, fontSize: 14)),
           value: _draft.showProductPhotoBox,
           onChanged: (v) => _update(_draft.copyWith(showProductPhotoBox: v)),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text('إظهار مربع صورة الفاتورة في نموذج الإضافة', style: TextStyle(color: theme.textPrimary, fontSize: 14)),
+          title: Text('إظهار مربع صورة الفاتورة', style: TextStyle(color: theme.textPrimary, fontSize: 14)),
           value: _draft.showReceiptPhotoBox,
           onChanged: (v) => _update(_draft.copyWith(showReceiptPhotoBox: v)),
         ),
@@ -507,7 +517,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 controller: _newCatCtrl,
                 style: TextStyle(color: theme.textPrimary),
                 decoration: InputDecoration(
-                  hintText: 'أضف تصنيفاً جديداً (مثال: مخابز، فواتير، أطفال...)',
+                  hintText: 'تصنيف جديد...',
                   filled: true,
                   fillColor: theme.card,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -557,19 +567,36 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionTitle('📱 تخطيط شاشة Honor Pad 10', theme),
-        const SizedBox(height: 10),
-        Text('نسبة تقسيم الشاشة:', style: TextStyle(color: theme.textSecondary, fontSize: 13)),
+        _sectionTitle('🔄 اتجاه الشاشة (Orientation)', theme),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
+          runSpacing: 8,
+          children: [
+            (ScreenOrientationMode.auto, 'تلقائي (حسب التابلت/الهاتف)'),
+            (ScreenOrientationMode.landscape, 'أفقي ثابت (Landscape)'),
+            (ScreenOrientationMode.portrait, 'عمودي ثابت (Portrait)'),
+          ].map((item) {
+            return ChoiceChip(
+              label: Text(item.$2, style: const TextStyle(fontSize: 12)),
+              selected: _draft.orientationMode == item.$1,
+              onSelected: (_) => _update(_draft.copyWith(orientationMode: item.$1)),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 16),
+        _sectionTitle('📱 تخطيط الشاشة العريضة', theme),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: [
             (SplitPreset.balanced, 'متوازن (50 / 50)'),
             (SplitPreset.listFocus, 'تكبير القائمة (40 / 60)'),
             (SplitPreset.formFocus, 'تكبير الإدخال (55 / 45)'),
           ].map((item) {
             return ChoiceChip(
-              label: Text(item.$2),
+              label: Text(item.$2, style: const TextStyle(fontSize: 12)),
               selected: _draft.splitPreset == item.$1,
               onSelected: (_) => _update(_draft.copyWith(splitPreset: item.$1)),
             );
@@ -580,6 +607,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
+          runSpacing: 8,
           children: [
             (SortOrder.newest, 'الأحدث أولاً'),
             (SortOrder.oldest, 'الأقدم أولاً'),
@@ -587,7 +615,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             (SortOrder.priceLow, 'الأقل سعراً'),
           ].map((item) {
             return ChoiceChip(
-              label: Text(item.$2),
+              label: Text(item.$2, style: const TextStyle(fontSize: 12)),
               selected: _draft.sortOrder == item.$1,
               onSelected: (_) => _update(_draft.copyWith(sortOrder: item.$1)),
             );
@@ -620,12 +648,12 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 );
               },
               icon: const Icon(Icons.copy_all_rounded),
-              label: const Text('نسخ نسخة احتياطية JSON'),
+              label: const Text('نسخ نسخة JSON'),
             ),
             OutlinedButton.icon(
               onPressed: () => _showImportDialog(theme),
               icon: const Icon(Icons.upload_rounded),
-              label: const Text('استيراد بيانات JSON'),
+              label: const Text('استيراد JSON'),
             ),
           ],
         ),
@@ -637,10 +665,11 @@ class _SettingsDialogState extends State<SettingsDialog> {
             label: const Text('مسح جميع المشتريات', style: TextStyle(color: Colors.redAccent)),
           )
         else
-          Row(
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const Text('تأكيد مسح كل السجلات نهائياً؟', style: TextStyle(color: Colors.redAccent)),
-              const SizedBox(width: 12),
               FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
                 onPressed: () async {

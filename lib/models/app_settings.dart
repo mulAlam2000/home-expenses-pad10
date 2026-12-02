@@ -16,6 +16,8 @@ enum SortOrder { newest, oldest, priceHigh, priceLow }
 
 enum SplitPreset { balanced, listFocus, formFocus }
 
+enum ScreenOrientationMode { auto, landscape, portrait }
+
 class AppThemeConfig {
   final AppThemeId id;
   final String name;
@@ -45,7 +47,6 @@ class AppThemeConfig {
 }
 
 const List<AppThemeConfig> kAppThemes = [
-  // 4 ثيمات نهارية
   AppThemeConfig(
     id: AppThemeId.emeraldLight,
     name: 'زمردي عصري',
@@ -98,8 +99,6 @@ const List<AppThemeConfig> kAppThemes = [
     textPrimary: Color(0xFF1E1B4B),
     textSecondary: Color(0xFF6B7280),
   ),
-
-  // 4 ثيمات ليلية
   AppThemeConfig(
     id: AppThemeId.midnightDark,
     name: 'داكن كربوني',
@@ -174,6 +173,7 @@ class AppSettings {
   final bool confirmBeforeDelete;
   final double cornerRadius;
   final double fontScale;
+  final ScreenOrientationMode orientationMode;
 
   const AppSettings({
     this.themeId = AppThemeId.emeraldLight,
@@ -198,6 +198,7 @@ class AppSettings {
     this.confirmBeforeDelete = true,
     this.cornerRadius = 18,
     this.fontScale = 1.0,
+    this.orientationMode = ScreenOrientationMode.auto,
   });
 
   AppSettings copyWith({
@@ -216,6 +217,7 @@ class AppSettings {
     bool? confirmBeforeDelete,
     double? cornerRadius,
     double? fontScale,
+    ScreenOrientationMode? orientationMode,
   }) {
     return AppSettings(
       themeId: themeId ?? this.themeId,
@@ -233,6 +235,7 @@ class AppSettings {
       confirmBeforeDelete: confirmBeforeDelete ?? this.confirmBeforeDelete,
       cornerRadius: cornerRadius ?? this.cornerRadius,
       fontScale: fontScale ?? this.fontScale,
+      orientationMode: orientationMode ?? this.orientationMode,
     );
   }
 
@@ -253,6 +256,7 @@ class AppSettings {
       'confirmBeforeDelete': confirmBeforeDelete,
       'cornerRadius': cornerRadius,
       'fontScale': fontScale,
+      'orientationMode': orientationMode.name,
     });
   }
 
@@ -290,6 +294,10 @@ class AppSettings {
         confirmBeforeDelete: (m['confirmBeforeDelete'] as bool?) ?? true,
         cornerRadius: ((m['cornerRadius'] as num?) ?? 18).toDouble(),
         fontScale: ((m['fontScale'] as num?) ?? 1.0).toDouble(),
+        orientationMode: ScreenOrientationMode.values.firstWhere(
+          (e) => e.name == m['orientationMode'],
+          orElse: () => ScreenOrientationMode.auto,
+        ),
       );
     } catch (_) {
       return const AppSettings();
